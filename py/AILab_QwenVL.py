@@ -34,6 +34,8 @@ from transformers import AutoProcessor, AutoTokenizer, BitsAndBytesConfig
 import folder_paths
 from comfy.utils import ProgressBar
 
+import AILab_NVFP4
+
 # SageAttention support
 try:
     from sageattention.core import (
@@ -868,6 +870,8 @@ class QwenVLBase:
                 self.clear()
 
 class AILab_QwenVL(QwenVLBase):
+    _nvfp4_clip = None
+
     @classmethod
     def VALIDATE_INPUTS(cls, **kwargs):
         return True
@@ -875,7 +879,7 @@ class AILab_QwenVL(QwenVLBase):
     @classmethod
     def INPUT_TYPES(cls):
         load_model_configs()
-        models = list(HF_VL_MODELS.keys())
+        models = [*HF_VL_MODELS, AILab_NVFP4.LABEL]
         default_model = models[0] if models else "Qwen3-VL-4B-Instruct"
         prompts = PRESET_PROMPTS or ["Describe this image in detail."]
         preferred_prompt = "🖼️ Detailed Description"
@@ -902,7 +906,24 @@ class AILab_QwenVL(QwenVLBase):
     FUNCTION = "process"
     CATEGORY = "🧪AILab/QwenVL"
 
+    def _unload_nvfp4(self):
+        if self._nvfp4_clip is not None:
+            AILab_NVFP4.unload(self._nvfp4_clip)
+            self._nvfp4_clip = None
+
     def process(self, model_name, quantization, preset_prompt, custom_prompt, attention_mode, max_tokens, keep_model_loaded, seed, image=None, video=None):
+        if model_name == AILab_NVFP4.LABEL:
+            if self.model is not None:
+                self.clear()
+            if self._nvfp4_clip is None:
+                self._nvfp4_clip = AILab_NVFP4.load()
+            prompt = custom_prompt.strip() or SYSTEM_PROMPTS.get(preset_prompt, preset_prompt)
+            try:
+                return (AILab_NVFP4.generate(self._nvfp4_clip, prompt, image, video, max_tokens, seed),)
+            finally:
+                if not keep_model_loaded:
+                    self._unload_nvfp4()
+        self._unload_nvfp4()
         return self.run(model_name, quantization, preset_prompt, custom_prompt, image, video, 16, max_tokens, 0.6, 0.9, 1, 1.2, seed, keep_model_loaded, attention_mode, False, "auto", video_frame_size="auto")
 
 class AILab_QwenVL_Advanced(QwenVLBase):
